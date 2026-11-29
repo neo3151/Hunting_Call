@@ -49,8 +49,8 @@ class DefaultFirebaseOptions {
   );
 
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyCWoSv27Cu_AOYP3hLia92vSS59pz9CTsY',
-    appId: '1:654995904748:ios:fc05c8c866caf70682adc9',
+    apiKey: 'AIzaSyBBhl5DK29N22yB5jonMr4Is60YfZrRWCQ',
+    appId: '1:654995904748:ios:49321ab01725127882adc9',
     messagingSenderId: '654995904748',
     projectId: 'hunting-call-perfection',
     storageBucket: 'hunting-call-perfection.firebasestorage.app',
@@ -58,8 +58,8 @@ class DefaultFirebaseOptions {
   );
 
   static const FirebaseOptions macos = FirebaseOptions(
-    apiKey: 'AIzaSyCWoSv27Cu_AOYP3hLia92vSS59pz9CTsY',
-    appId: '1:654995904748:ios:fc05c8c866caf70682adc9',
+    apiKey: 'AIzaSyBBhl5DK29N22yB5jonMr4Is60YfZrRWCQ',
+    appId: '1:654995904748:ios:49321ab01725127882adc9',
     messagingSenderId: '654995904748',
     projectId: 'hunting-call-perfection',
     authDomain: 'hunting-call-perfection.firebaseapp.com',

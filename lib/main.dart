@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:outcall/config/app_config.dart';
 import 'package:outcall/main_common.dart';
 
@@ -12,10 +15,15 @@ import 'package:outcall/main_common.dart';
 void main() {
   // Initialize the base configuration. The application always starts in the 
   // 'freemium' posture until the server proves the user holds a Pro license.
+  final storeUrl = (!kIsWeb && Platform.isIOS)
+      ? 'https://benchmarkappsllc.com'
+      : 'https://play.google.com/store/apps/details?id=com.neo3151.huntingcalls';
+
   AppConfig.create(
     flavor: AppFlavor.free,
     appName: 'OUTCALL',
-    storeUrl: 'https://play.google.com/store/apps/details?id=com.neo3151.huntingcalls',
+    apiBaseUrl: 'https://benchmarkappsllc.com',
+    storeUrl: storeUrl,
   );
   
   // Hand off to the global app initializer which spins up Riverpod,

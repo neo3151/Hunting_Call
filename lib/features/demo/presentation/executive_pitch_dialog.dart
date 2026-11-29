@@ -67,7 +67,7 @@ class _ExecutivePitchDialogState extends ConsumerState<ExecutivePitchDialog> {
 
     const publicUrl = String.fromEnvironment(
       'OUTCALL_PUBLIC_URL',
-      defaultValue: 'https://outcallbackend.xyz/demo',
+      defaultValue: 'https://benchmarkappsllc.com/demo',
     );
     return '$publicUrl/?invite=$token';
   }
@@ -269,7 +269,7 @@ class _ExecutivePitchDialogState extends ConsumerState<ExecutivePitchDialog> {
                         ],
                       ),
                       child: QrImageView(
-                        data: _inviteUrl.isNotEmpty ? _inviteUrl : 'https://outcall.app/?invite=demo_vip_pass',
+                        data: _inviteUrl.isNotEmpty ? _inviteUrl : 'https://benchmarkappsllc.com/demo/?invite=demo_vip_pass',
                         version: QrVersions.auto,
                         size: 180.0,
                         backgroundColor: Colors.white,

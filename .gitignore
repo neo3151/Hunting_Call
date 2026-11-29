@@ -9,10 +9,11 @@
 .history
 .svn/
 
-# IntelliJ related
+# IntelliJ / Workspace related
 *.iml
 *.ipr
 *.iws
+*.code-workspace
 .idea/
 
 # Test and coverage
@@ -43,6 +44,8 @@ build/
 **/*.jks
 **/*.keystore
 **/*.properties
+!android/gradle.properties
+!android/gradle/wrapper/gradle-wrapper.properties
 **/*.release.json
 **/*.temp.apk
 **/*.temp.apk.idsig
@@ -139,7 +142,10 @@ token.json
 
 # Firebase config (contains API keys — keep local only)
 google-services.json
+**/GoogleService-Info.plist
 SHA1_FINGERPRINT.txt
+*.orig
+*.rej
 
 auth_export.json
 NUL

@@ -217,10 +217,16 @@ class NativePaymentRepository implements PaymentRepository {
 
             final purchaseToken =
                 purchase.verificationData.serverVerificationData;
-            final result = await _verificationService.verifyAndroidPurchase(
-              productId: purchase.productID,
-              purchaseToken: purchaseToken,
-            );
+            final result = (!kIsWeb && Platform.isIOS)
+                ? await _verificationService.verifyIosPurchase(
+                    productId: purchase.productID,
+                    verificationData: purchaseToken,
+                    transactionId: purchase.purchaseID,
+                  )
+                : await _verificationService.verifyAndroidPurchase(
+                    productId: purchase.productID,
+                    purchaseToken: purchaseToken,
+                  );
             AppLogger.d(
                 'IAP: Server verification status=${result.status} entitled=${result.entitled}');
             _resolvePurchase(result.entitled);

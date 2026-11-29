@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'dart:io';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:outcall/features/hunting_log/data/local_hunting_log_repository.dart';
@@ -23,9 +26,20 @@ import 'package:outcall/features/settings/presentation/controllers/settings_cont
 
 import 'package:outcall/core/services/simple_storage.dart';
 import 'package:outcall/core/services/remote_config/remote_config_service.dart';
+import 'package:outcall/core/services/live_activity_session_service.dart';
+import 'package:outcall/core/widgets/in_app_dynamic_island_overlay.dart';
+import 'package:outcall/features/profile/presentation/controllers/profile_controller.dart';
+import 'package:outcall/features/daily_challenge/presentation/controllers/daily_challenge_controller.dart';
+import 'package:outcall/features/daily_challenge/presentation/daily_challenge_screen.dart';
+import 'package:outcall/features/leaderboard/presentation/global_leaderboard_screen.dart';
+import 'package:outcall/features/leaderboard/presentation/leaderboard_screen.dart';
+import 'package:outcall/features/profile/presentation/profile_screen.dart';
+import 'package:outcall/features/recording/presentation/recorder_page.dart';
+import 'package:outcall/features/recording/presentation/controllers/recording_controller.dart';
 // removed revenuecat
 
 final RouteObserver<ModalRoute<void>> routeObserver = RouteObserver<ModalRoute<void>>();
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> mainCommon() async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
@@ -81,6 +95,101 @@ Future<void> mainCommon() async {
     } catch (e) {
       AppLogger.d('OfflineSyncService init failed: $e');
     }
+
+    // Companion Live Activity (Dynamic Island / lock screen) — iOS only,
+    // no-ops elsewhere and when the user has Live Activities disabled.
+    if (!kIsWeb && Platform.isIOS) {
+      unawaited(LiveActivitySessionService.instance.beginSession());
+
+      // Listen for deep link taps from Dynamic Island / Lock Screen.
+      LiveActivitySessionService.instance.urlSchemeStream().listen((data) {
+        final uri = Uri.tryParse(data.url ?? '');
+        if (uri == null) return;
+        final host = uri.host;
+        final animalId = uri.queryParameters['animalId'];
+        final navState = appNavigatorKey.currentState;
+        if (navState == null) return;
+
+        final profile = container.read(profileNotifierProvider).profile;
+        final userId = profile?.id ?? 'guest';
+
+        if (host == 'record' || uri.path == '/record') {
+          if (animalId != null && animalId.isNotEmpty) {
+            container.read(selectedCallIdProvider.notifier).setCallId(animalId);
+          }
+          navState.push(
+            MaterialPageRoute(
+              builder: (_) => RecorderPage(
+                userId: userId,
+                preselectedAnimalId: animalId,
+              ),
+            ),
+          );
+        } else if (host == 'challenge' || uri.path == '/challenge') {
+          navState.push(
+            MaterialPageRoute(
+              builder: (_) => DailyChallengeScreen(userId: userId),
+            ),
+          );
+        } else if (host == 'leaderboard' || uri.path == '/leaderboard') {
+          if (animalId != null && animalId.isNotEmpty) {
+            final call = ReferenceDatabase.getById(animalId);
+            navState.push(
+              MaterialPageRoute(
+                builder: (_) => LeaderboardScreen(
+                  animalId: animalId,
+                  animalName: call.animalName.isNotEmpty ? call.animalName : 'Call Leaderboard',
+                ),
+              ),
+            );
+          } else {
+            navState.push(
+              MaterialPageRoute(
+                builder: (_) => const GlobalLeaderboardScreen(),
+              ),
+            );
+          }
+        } else if (host == 'profile' || uri.path == '/profile') {
+          navState.push(
+            MaterialPageRoute(
+              builder: (_) => ProfileScreen(userId: userId),
+            ),
+          );
+        }
+      });
+
+      // Sync streak and daily challenge context with Live Activity & Widgets.
+      container.listen(profileNotifierProvider, (prev, next) {
+        final streak = next.profile?.currentStreak ?? 0;
+        LiveActivitySessionService.instance.updateSessionContext(streak: streak);
+        LiveActivitySessionService.instance.syncHomeWidgetData(streak: streak);
+      });
+
+      container.listen(dailyChallengeProvider, (prev, next) {
+        next.whenData((challenge) {
+          if (challenge != null) {
+            final title = '${challenge.animalName} — ${challenge.callType}';
+            LiveActivitySessionService.instance.updateSessionContext(
+              subtitle: 'Daily Challenge: ${challenge.animalName}',
+              link: 'outcall://challenge',
+            );
+            LiveActivitySessionService.instance.syncHomeWidgetData(challengeTitle: title);
+          }
+        });
+      });
+
+      // End the companion activity when the user signs out. The initial
+      // emission is skipped so an already-signed-out launch still starts it.
+      container
+          .read(authRepositoryProvider)
+          .authStateChanges
+          .skip(1)
+          .listen((user) {
+        if (user == null) {
+          unawaited(LiveActivitySessionService.instance.endSession());
+        }
+      });
+    }
   });
 
   runApp(
@@ -103,7 +212,26 @@ Future<void> _configurePlatform() async {
     DeviceOrientation.landscapeLeft,
     DeviceOrientation.landscapeRight,
   ]);
-  // NOTE: sqfliteFfiInit() is handled inside di.init() — no duplicate call here.
+
+  if (!kIsWeb && Platform.isIOS) {
+    try {
+      await AudioPlayer.global.setAudioContext(
+        AudioContext(
+          iOS: AudioContextIOS(
+            category: AVAudioSessionCategory.playAndRecord,
+            options: const {
+              AVAudioSessionOptions.defaultToSpeaker,
+              AVAudioSessionOptions.allowBluetooth,
+              AVAudioSessionOptions.allowBluetoothA2DP,
+              AVAudioSessionOptions.allowAirPlay,
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      AppLogger.d('iOS AudioContext setup notice: $e');
+    }
+  }
 }
 
 /// Wire up global error handlers, routing to Crashlytics when available.
@@ -171,13 +299,17 @@ class _HuntingCallsAppState extends ConsumerState<HuntingCallsApp> {
     final themeNotifier = ref.read(themeNotifierProvider.notifier);
     final themeMode = ref.watch(themeModeProvider);
 
-    // Wire up high-contrast mode from settings
+    // Wire up high-contrast mode and live activities setting from settings
     final settingsAsync = ref.watch(settingsNotifierProvider);
     settingsAsync.whenData((settings) {
       AppColors.setHighContrast(settings.highContrast);
+      if (!kIsWeb && Platform.isIOS) {
+        LiveActivitySessionService.instance.setEnabled(settings.liveActivitiesEnabled);
+      }
     });
 
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: AppConfig.instance.appName,
       debugShowCheckedModeBanner: false,
       theme: themeNotifier.lightTheme,
@@ -193,7 +325,7 @@ class _HuntingCallsAppState extends ConsumerState<HuntingCallsApp> {
         );
         return MediaQuery(
           data: mediaQuery.copyWith(textScaler: clampedScaler),
-          child: child!,
+          child: InAppDynamicIslandOverlay(child: child!),
         );
       },
       localizationsDelegates: const [

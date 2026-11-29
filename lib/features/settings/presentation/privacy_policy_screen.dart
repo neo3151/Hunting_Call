@@ -23,35 +23,36 @@ class PrivacyPolicyScreen extends StatelessWidget {
           children: [
             _buildSection(
               title: '1. Information Collection',
-              content: 'We collect basic profile information (name, birthday) to personalize your experience. '
-                  'When you sign in with Google, we authenticate using your Google account but do not store your password. '
-                  'Audio recordings are processed locally on your device for analysis, unless you explicitly choose to save or share them.',
+              content: 'We collect basic profile information (display name and optional profile details) to personalize your experience. '
+                  'When you sign in with Apple, Google, or email, we authenticate via Firebase Authentication and never store your third-party account password. '
+                  'Optional location access (while using the app) is used solely to log your hunting spots and local weather conditions.',
             ),
             const SizedBox(height: 24),
             _buildSection(
               title: '2. Data Usage',
-              content: 'Your data is used to:\\n'
-                  '• Track your progress and achievements\\n'
-                  '• Provide personalized hunting call feedback\\n'
-                  '• Calculate leaderboards (if participating)\\n'
-                  'We do not sell your personal data to third parties.',
+              content: 'Your data is used to:\n'
+                  '• Track your practice progress, streaks, and achievements\n'
+                  '• Score your hunting calls and deliver AI coaching via Coach Buck\n'
+                  '• Calculate leaderboards (when participating)\n'
+                  '• Verify Pro subscriptions with Apple App Store or Google Play\n'
+                  'We do not sell your personal data or track you across third-party apps.',
             ),
             const SizedBox(height: 24),
             _buildSection(
-              title: '3. Audio Privacy',
-              content: 'Your hunting call recordings belong to you. Our advanced frequency analysis happens on-device. '
-                  'Recordings are only uploaded if you use cloud sync features, and they are stored securely associated with your account.',
+              title: '3. Audio & AI Coaching Privacy',
+              content: 'Your hunting call recordings belong to you. Acoustic pitch and cadence analysis runs on-device, and when online, encrypted audio/metrics may be sent over HTTPS to Benchmark Apps LLC servers (benchmarkappsllc.com) solely to generate real-time call scoring and Coach Buck feedback. '
+                  'Recordings are never sold or used for third-party advertising.',
             ),
             const SizedBox(height: 24),
             _buildSection(
               title: '4. Account Deletion',
-              content: 'You can request full account deletion at any time from the settings menu. '
-                  'This will permanently remove your profile, history, and any stored recordings.',
+              content: 'You can permanently delete your account at any time from Settings → Account → Delete Account. '
+                  'This revokes linked Sign in with Apple credentials (if applicable) and permanently removes your profile, call history, leaderboard entries, and stored recordings.',
             ),
             const SizedBox(height: 48),
             Center(
               child: Text(
-                'Last Updated: February 2026',
+                'Last Updated: November 2026 • Benchmark Apps LLC',
                 style: GoogleFonts.lato(color: Colors.white38, fontSize: 12),
               ),
             ),

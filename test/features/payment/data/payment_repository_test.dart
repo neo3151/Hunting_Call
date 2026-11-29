@@ -22,6 +22,7 @@ class FakePurchaseVerificationService implements PurchaseVerificationService {
   final Map<String, PurchaseVerificationResult> resultsByProduct = {};
   String? productId;
   String? purchaseToken;
+  String? transactionId;
 
   @override
   Future<PurchaseVerificationResult> verifyAndroidPurchase({
@@ -30,6 +31,19 @@ class FakePurchaseVerificationService implements PurchaseVerificationService {
   }) async {
     this.productId = productId;
     this.purchaseToken = purchaseToken;
+    if (error != null) throw error!;
+    return resultsByProduct[productId] ?? result;
+  }
+
+  @override
+  Future<PurchaseVerificationResult> verifyIosPurchase({
+    required String productId,
+    required String verificationData,
+    String? transactionId,
+  }) async {
+    this.productId = productId;
+    purchaseToken = verificationData;
+    this.transactionId = transactionId;
     if (error != null) throw error!;
     return resultsByProduct[productId] ?? result;
   }

@@ -19,8 +19,22 @@ class DesktopOAuthHelper {
 
   static Future<void> _ensureCredentials() async {
     if (_desktopClientId != null && _desktopClientSecret != null) return;
-    final raw =
-        await rootBundle.loadString('assets/secrets/oauth_desktop.json');
+
+    const envId = String.fromEnvironment('DESKTOP_OAUTH_CLIENT_ID');
+    const envSecret = String.fromEnvironment('DESKTOP_OAUTH_CLIENT_SECRET');
+    if (envId.isNotEmpty && envSecret.isNotEmpty) {
+      _desktopClientId = envId;
+      _desktopClientSecret = envSecret;
+      return;
+    }
+
+    String? raw;
+    final localFile = File('assets/secrets/oauth_desktop.json');
+    if (await localFile.exists()) {
+      raw = await localFile.readAsString();
+    } else {
+      raw = await rootBundle.loadString('assets/secrets/oauth_desktop.json');
+    }
     final json = jsonDecode(raw) as Map<String, dynamic>;
     _desktopClientId = json['client_id'] as String;
     _desktopClientSecret = json['client_secret'] as String;
@@ -117,7 +131,6 @@ class DesktopOAuthHelper {
         );
 
         AppLogger.d('🌐 Token response status: ${tokenRes.statusCode}');
-        AppLogger.d('🌐 Token response body: ${tokenRes.body}');
 
         final json = jsonDecode(tokenRes.body) as Map<String, dynamic>;
         final idToken = json['id_token'] as String?;

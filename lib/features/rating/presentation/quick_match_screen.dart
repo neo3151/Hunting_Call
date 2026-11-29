@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:outcall/core/services/live_activity_session_service.dart';
 import 'package:outcall/di_providers.dart';
 import 'package:outcall/features/library/data/reference_database.dart';
 import 'package:outcall/features/profile/presentation/controllers/profile_controller.dart';
@@ -74,6 +77,7 @@ class _QuickMatchScreenState extends ConsumerState<QuickMatchScreen>
           _isLoading = false;
         });
         _scoreAnimController.forward();
+        _showScoreOnLiveActivity(result);
 
         // Haptic feedback based on score
         if (result.score >= 80) {
@@ -94,6 +98,20 @@ class _QuickMatchScreenState extends ConsumerState<QuickMatchScreen>
     }
   }
 
+  /// Surfaces the finished score on the Dynamic Island / lock screen.
+  /// No-ops off iOS.
+  void _showScoreOnLiveActivity(RatingResult result) {
+    final call = ReferenceDatabase.getById(widget.animalId);
+    unawaited(LiveActivitySessionService.instance.showScore(
+      score: result.score.round(),
+      callTitle: call.animalName.isEmpty
+          ? ''
+          : '${call.animalName} — ${call.callType}',
+      label: result.archetypeLabel,
+      link: 'outcall://record?animalId=${widget.animalId}',
+    ));
+  }
+
   String _getQuickTip(RatingResult result) {
     if (result.score == 0 && result.feedback.isNotEmpty) return result.feedback;
     
@@ -108,6 +126,7 @@ class _QuickMatchScreenState extends ConsumerState<QuickMatchScreen>
 
   /// Encouraging headline shown above the animal name.
   String _scoreHeadline(double score) {
+    if (score < 0) return '🌲 CALL SAVED OFFLINE';
     if (score >= 80) return '🔥 EXPERT LEVEL!';
     if (score >= 60) return '🎯 NICE CALL!';
     if (score >= 30) return '👏 GREAT START!';
@@ -147,6 +166,7 @@ class _QuickMatchScreenState extends ConsumerState<QuickMatchScreen>
   }
 
   Color _scoreColor(double score) {
+    if (score < 0) return AppColors.warning;
     if (score >= 85) return AppColors.success;
     if (score >= 70) return const Color(0xFF4FC3F7);
     if (score >= 50) return AppColors.warning;
@@ -344,9 +364,9 @@ class _QuickMatchScreenState extends ConsumerState<QuickMatchScreen>
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
-                      '${score.toStringAsFixed(0)}%',
+                      score < 0 ? 'QUEUED' : '${score.toStringAsFixed(0)}%',
                       style: GoogleFonts.oswald(
-                        fontSize: 56,
+                        fontSize: score < 0 ? 36 : 56,
                         fontWeight: FontWeight.bold,
                         color: color,
                         height: 1,
@@ -354,7 +374,7 @@ class _QuickMatchScreenState extends ConsumerState<QuickMatchScreen>
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'MATCH',
+                      score < 0 ? 'SAVED OFFLINE' : 'MATCH',
                       style: GoogleFonts.oswald(
                         fontSize: 14,
                         color: Colors.white54,

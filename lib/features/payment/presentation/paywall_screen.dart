@@ -12,8 +12,9 @@ import 'package:outcall/features/profile/presentation/controllers/profile_contro
 import 'package:outcall/features/demo/demo_mode_controller.dart';
 import 'package:outcall/features/settings/presentation/privacy_policy_screen.dart';
 import 'package:outcall/l10n/app_localizations.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-/// Luxury upgrade screen — fetches real prices from Google Play on mobile,
+/// Luxury upgrade screen — fetches real prices from App Store / Google Play on mobile,
 /// falls back to static prices on desktop or if the store is unavailable.
 
 class PaywallScreen extends ConsumerStatefulWidget {
@@ -615,27 +616,63 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen>
   }
 
   Widget _buildLegal(AppColorPalette colors) {
+    final isApple = !kIsWeb && (Platform.isIOS || Platform.isMacOS);
+    final accountLabel = isApple ? 'Apple ID account' : 'Google Play account';
+    final eulaUrl = isApple
+        ? 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/'
+        : 'https://play.google.com/intl/en-US_us/about/play-terms/';
+
     return Column(
       children: [
         Text(
-          'Payment will be charged to your Google Play account upon confirmation of purchase. '
+          'Payment will be charged to your $accountLabel upon confirmation of purchase. '
           'Subscriptions automatically renew unless cancelled at least 24 hours before the end of the current billing period.',
           style: TextStyle(fontSize: 10, color: colors.textSubtle, height: 1.5),
           textAlign: TextAlign.center,
         ),
-        const SizedBox(height: 6),
-        GestureDetector(
-          onTap: () {
-            Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()));
-          },
-          child: Text(
-            'Privacy Policy & Terms',
-            style: TextStyle(
-              fontSize: 10,
-              color: colors.textTertiary,
-              decoration: TextDecoration.underline,
+        const SizedBox(height: 8),
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            GestureDetector(
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
+                );
+              },
+              child: Text(
+                'Privacy Policy',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: colors.textTertiary,
+                  decoration: TextDecoration.underline,
+                ),
+              ),
             ),
-          ),
+            Text(
+              '•',
+              style: TextStyle(fontSize: 10, color: colors.textSubtle),
+            ),
+            GestureDetector(
+              onTap: () async {
+                final uri = Uri.parse(eulaUrl);
+                if (await canLaunchUrl(uri)) {
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                }
+              },
+              child: Text(
+                'Terms of Use (EULA)',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: colors.textTertiary,
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );

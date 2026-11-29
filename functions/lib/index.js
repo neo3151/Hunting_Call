@@ -33,8 +33,10 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteUserAccount = exports.grantSupportPremium = exports.reconcileAndroidEntitlements = exports.verifyAndroidEntitlement = exports.ensureUserProfile = exports.getCoachingFeedback = exports.backfillAverageScores = exports.scrubInactiveProfilesManual = exports.scrubInactiveProfiles = exports.submitScore = void 0;
+exports.deleteUserAccount = exports.grantSupportPremium = exports.reconcileAndroidEntitlements = exports.verifyIosEntitlement = exports.verifyAndroidEntitlement = exports.ensureUserProfile = exports.getCoachingFeedback = exports.backfillAverageScores = exports.scrubInactiveProfilesManual = exports.scrubInactiveProfiles = exports.submitScore = void 0;
 exports.entitlementFromSubscription = entitlementFromSubscription;
+exports.entitlementFromIosJwsPayload = entitlementFromIosJwsPayload;
+exports.verifyIosJwsTransaction = verifyIosJwsTransaction;
 const crypto_1 = require("crypto");
 const admin = __importStar(require("firebase-admin"));
 const functions = __importStar(require("firebase-functions"));
@@ -396,6 +398,8 @@ function getFallbackCoaching(score) {
     }
 }
 const ANDROID_PACKAGE_NAME = "com.neo3151.huntingcalls";
+const IOS_BUNDLE_ID = "com.neo3151.huntingcalls";
+const APPLE_ROOT_CA_G3_SHA256 = "63343ABFB89A6A03EBB57E9B3F5FA7BE7C4F5C756F3017B3A8C488C3653E9179";
 const PREMIUM_PRODUCT_IDS = new Set([
     "outcall_premium_monthly",
     "outcall_premium_yearly",
@@ -493,6 +497,126 @@ async function verifyAndroidPurchase(purchaseToken, expectedProductId) {
     });
     return entitlementFromSubscription(response.data, expectedProductId);
 }
+function entitlementFromIosJwsPayload(payload, expectedProductId) {
+    if (payload.bundleId !== IOS_BUNDLE_ID) {
+        throw new functions.https.HttpsError("failed-precondition", "The App Store transaction bundleId does not match OUTCALL.");
+    }
+    if (payload.productId !== expectedProductId) {
+        throw new functions.https.HttpsError("failed-precondition", "The purchase does not match the selected OUTCALL product.");
+    }
+    const revoked = typeof payload.revocationDate === "number" && payload.revocationDate > 0;
+    const expiresDateMs = typeof payload.expiresDate === "number" ? payload.expiresDate : null;
+    const expiresAt = expiresDateMs !== null ? new Date(expiresDateMs).toISOString() : null;
+    const unexpired = !revoked && (expiresDateMs === null || expiresDateMs > Date.now());
+    const status = revoked ? "revoked" : unexpired ? "active" : "expired";
+    return {
+        entitled: unexpired,
+        status,
+        productId: expectedProductId,
+        expiresAt,
+        originalTransactionId: payload.originalTransactionId || payload.transactionId || null,
+        transactionId: payload.transactionId || null,
+        environment: payload.environment || "Production",
+    };
+}
+function verifyIosJwsTransaction(jws, expectedProductId, trustedRootFingerprint256 = APPLE_ROOT_CA_G3_SHA256) {
+    const parts = jws.split(".");
+    if (parts.length !== 3) {
+        throw new functions.https.HttpsError("invalid-argument", "Malformed StoreKit JWS token.");
+    }
+    let header;
+    let payload;
+    try {
+        header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+        payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    }
+    catch (_a) {
+        throw new functions.https.HttpsError("invalid-argument", "Unable to decode StoreKit JWS.");
+    }
+    if (header.alg !== "ES256" || !Array.isArray(header.x5c) || header.x5c.length < 2) {
+        throw new functions.https.HttpsError("failed-precondition", "Unsupported StoreKit JWS certificate header.");
+    }
+    const certs = header.x5c.map((derBase64) => new crypto_1.X509Certificate(Buffer.from(derBase64, "base64")));
+    for (let i = 0; i < certs.length - 1; i++) {
+        if (!certs[i].checkIssued(certs[i + 1])) {
+            throw new functions.https.HttpsError("permission-denied", "Invalid Apple StoreKit certificate chain.");
+        }
+        if (!certs[i].verify(certs[i + 1].publicKey)) {
+            throw new functions.https.HttpsError("permission-denied", "Apple StoreKit certificate signature check failed.");
+        }
+    }
+    const rootCert = certs[certs.length - 1];
+    const rootFp = rootCert.fingerprint256.replace(/:/g, "").toUpperCase();
+    const isXcodeTestEnv = payload.environment === "Xcode";
+    if (!isXcodeTestEnv && rootFp !== trustedRootFingerprint256.toUpperCase()) {
+        throw new functions.https.HttpsError("permission-denied", "Untrusted StoreKit root certificate.");
+    }
+    const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`, "utf8");
+    const signature = Buffer.from(parts[2], "base64url");
+    const validSig = (0, crypto_1.verify)("sha256", signingInput, { key: certs[0].publicKey, dsaEncoding: "ieee-p1363" }, signature);
+    if (!validSig) {
+        throw new functions.https.HttpsError("permission-denied", "Invalid StoreKit JWS signature.");
+    }
+    return entitlementFromIosJwsPayload(payload, expectedProductId);
+}
+async function callAppleVerifyReceipt(url, receiptData, sharedSecret) {
+    const body = {
+        "receipt-data": receiptData,
+        "exclude-old-transactions": true,
+    };
+    if (sharedSecret) {
+        body.password = sharedSecret;
+    }
+    const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+    });
+    if (!resp.ok) {
+        throw new Error(`Apple verifyReceipt HTTP ${resp.status}`);
+    }
+    return (await resp.json());
+}
+async function verifyIosPurchase(verificationData, expectedProductId) {
+    var _a, _b, _c, _d;
+    if (verificationData.split(".").length === 3 && verificationData.startsWith("eyJ")) {
+        return verifyIosJwsTransaction(verificationData, expectedProductId);
+    }
+    const sharedSecret = ((_a = process.env.APPLE_SHARED_SECRET) === null || _a === void 0 ? void 0 : _a.trim()) || undefined;
+    let data = await callAppleVerifyReceipt("https://buy.itunes.apple.com/verifyReceipt", verificationData, sharedSecret);
+    // Per Apple Review Guideline: retry Sandbox receipt against Sandbox endpoint on status 21007
+    if (data.status === 21007) {
+        data = await callAppleVerifyReceipt("https://sandbox.itunes.apple.com/verifyReceipt", verificationData, sharedSecret);
+    }
+    if (data.status !== 0) {
+        throw new functions.https.HttpsError("permission-denied", `App Store receipt verification failed (status ${(_b = data.status) !== null && _b !== void 0 ? _b : "unknown"}).`);
+    }
+    if (((_c = data.receipt) === null || _c === void 0 ? void 0 : _c.bundle_id) && data.receipt.bundle_id !== IOS_BUNDLE_ID) {
+        throw new functions.https.HttpsError("failed-precondition", "Receipt bundle_id does not match OUTCALL.");
+    }
+    const items = [
+        ...(data.latest_receipt_info || []),
+        ...(((_d = data.receipt) === null || _d === void 0 ? void 0 : _d.in_app) || []),
+    ].filter((item) => item.product_id === expectedProductId);
+    if (items.length === 0) {
+        throw new functions.https.HttpsError("failed-precondition", "No matching OUTCALL subscription found in App Store receipt.");
+    }
+    items.sort((a, b) => Number(a.expires_date_ms || 0) - Number(b.expires_date_ms || 0));
+    const latest = items[items.length - 1];
+    const revoked = Boolean(latest.cancellation_date_ms);
+    const expiresDateMs = latest.expires_date_ms ? Number(latest.expires_date_ms) : null;
+    const expiresAt = expiresDateMs ? new Date(expiresDateMs).toISOString() : null;
+    const unexpired = !revoked && (expiresDateMs === null || expiresDateMs > Date.now());
+    return {
+        entitled: unexpired,
+        status: revoked ? "revoked" : unexpired ? "active" : "expired",
+        productId: expectedProductId,
+        expiresAt,
+        originalTransactionId: latest.original_transaction_id || latest.transaction_id || null,
+        transactionId: latest.transaction_id || null,
+        environment: data.environment || "Production",
+    };
+}
 function defaultProfile(uid, email, name) {
     return {
         id: uid,
@@ -567,10 +691,13 @@ async function persistAndroidEntitlement(uid, purchaseToken, entitlement, email 
     const profileRef = db.collection("profiles").doc(uid);
     const activeQuery = db.collection("androidEntitlements")
         .where("uid", "==", uid);
+    const iosActiveQuery = db.collection("iosEntitlements")
+        .where("uid", "==", uid);
     await db.runTransaction(async (transaction) => {
         var _a, _b;
         const existing = await transaction.get(entitlementRef);
         const activeEntitlements = await transaction.get(activeQuery);
+        const iosEntitlements = await transaction.get(iosActiveQuery);
         const profile = await transaction.get(profileRef);
         const boundUid = (_a = existing.data()) === null || _a === void 0 ? void 0 : _a.uid;
         if (existing.exists && boundUid !== uid) {
@@ -584,8 +711,11 @@ async function persistAndroidEntitlement(uid, purchaseToken, entitlement, email 
         const supportGrantData = supportGrantSnap.exists ? supportGrantSnap.data() : null;
         const supportExpiresAt = typeof (supportGrantData === null || supportGrantData === void 0 ? void 0 : supportGrantData.expiresAt) === "string" ? supportGrantData.expiresAt : null;
         const hasValidSupportGrant = (supportGrantData === null || supportGrantData === void 0 ? void 0 : supportGrantData.active) === true && (supportExpiresAt === null || Date.parse(supportExpiresAt) > Date.now());
-        const otherActive = activeEntitlements.docs.filter((doc) => {
-            if (doc.id === tokenHash || doc.data().entitled !== true)
+        const otherActive = [
+            ...activeEntitlements.docs.filter((doc) => doc.id !== tokenHash),
+            ...iosEntitlements.docs,
+        ].filter((doc) => {
+            if (doc.data().entitled !== true)
                 return false;
             const expiresAt = doc.data().expiresAt;
             return typeof expiresAt === "string" && Date.parse(expiresAt) > Date.now();
@@ -631,6 +761,88 @@ exports.verifyAndroidEntitlement = functions.https.onCall(async (data, context) 
     const email = typeof context.auth.token.email === "string" ? context.auth.token.email : null;
     const name = typeof context.auth.token.name === "string" ? context.auth.token.name : null;
     await persistAndroidEntitlement(uid, purchaseToken, entitlement, email, name);
+    return {
+        entitled: entitlement.entitled,
+        status: entitlement.status,
+        productId: entitlement.productId,
+        expiresAt: entitlement.expiresAt,
+    };
+});
+async function persistIosEntitlement(uid, entitlementKey, entitlement, email = null, name = null) {
+    const keyHash = (0, crypto_1.createHash)("sha256").update(entitlementKey).digest("hex");
+    const entitlementRef = db.collection("iosEntitlements").doc(keyHash);
+    const profileRef = db.collection("profiles").doc(uid);
+    const iosQuery = db.collection("iosEntitlements").where("uid", "==", uid);
+    const androidQuery = db.collection("androidEntitlements").where("uid", "==", uid);
+    await db.runTransaction(async (transaction) => {
+        var _a, _b;
+        const existing = await transaction.get(entitlementRef);
+        const iosEntitlements = await transaction.get(iosQuery);
+        const androidEntitlements = await transaction.get(androidQuery);
+        const profile = await transaction.get(profileRef);
+        const boundUid = (_a = existing.data()) === null || _a === void 0 ? void 0 : _a.uid;
+        if (existing.exists && boundUid !== uid) {
+            throw new functions.https.HttpsError("permission-denied", "This App Store subscription is linked to another account.");
+        }
+        if (entitlement.entitled || existing.exists) {
+            transaction.set(entitlementRef, Object.assign(Object.assign({ uid, platform: "ios", bundleId: IOS_BUNDLE_ID, keyHash, createdAt: ((_b = existing.data()) === null || _b === void 0 ? void 0 : _b.createdAt) || admin.firestore.FieldValue.serverTimestamp() }, entitlement), { lastVerifiedAt: admin.firestore.FieldValue.serverTimestamp() }), { merge: true });
+        }
+        const supportGrantSnap = await transaction.get(db.collection("supportGrants").doc(uid));
+        const supportGrantData = supportGrantSnap.exists ? supportGrantSnap.data() : null;
+        const supportExpiresAt = typeof (supportGrantData === null || supportGrantData === void 0 ? void 0 : supportGrantData.expiresAt) === "string" ? supportGrantData.expiresAt : null;
+        const hasValidSupportGrant = (supportGrantData === null || supportGrantData === void 0 ? void 0 : supportGrantData.active) === true && (supportExpiresAt === null || Date.parse(supportExpiresAt) > Date.now());
+        const otherActive = [
+            ...iosEntitlements.docs.filter((doc) => doc.id !== keyHash),
+            ...androidEntitlements.docs,
+        ].filter((doc) => {
+            if (doc.data().entitled !== true)
+                return false;
+            const expiresAt = doc.data().expiresAt;
+            return typeof expiresAt === "string" && Date.parse(expiresAt) > Date.now();
+        });
+        const premiumExpiresAt = [
+            ...(entitlement.entitled && entitlement.expiresAt ? [entitlement.expiresAt] : []),
+            ...(hasValidSupportGrant && supportExpiresAt ? [supportExpiresAt] : []),
+            ...otherActive
+                .map((doc) => doc.data().expiresAt)
+                .filter((value) => typeof value === "string"),
+        ].sort().pop() || null;
+        const isPremium = entitlement.entitled || hasValidSupportGrant || otherActive.length > 0;
+        const premiumFields = {
+            id: uid,
+            isPremium,
+            premiumExpiresAt: premiumExpiresAt || admin.firestore.FieldValue.delete(),
+        };
+        transaction.set(profileRef, profile.exists
+            ? premiumFields
+            : Object.assign(Object.assign({}, defaultProfile(uid, email, name)), premiumFields), { merge: true });
+    });
+}
+exports.verifyIosEntitlement = functions.https.onCall(async (data, context) => {
+    if (!context.auth) {
+        throw new functions.https.HttpsError("unauthenticated", "Must be logged in.");
+    }
+    const verificationData = typeof (data === null || data === void 0 ? void 0 : data.verificationData) === "string" ? data.verificationData.trim() : "";
+    const productId = typeof (data === null || data === void 0 ? void 0 : data.productId) === "string" ? data.productId.trim() : "";
+    const clientTransactionId = typeof (data === null || data === void 0 ? void 0 : data.transactionId) === "string" ? data.transactionId.trim() : "";
+    if (verificationData.length < 16 || !PREMIUM_PRODUCT_IDS.has(productId)) {
+        throw new functions.https.HttpsError("invalid-argument", "Invalid App Store verification data.");
+    }
+    let entitlement;
+    try {
+        entitlement = await verifyIosPurchase(verificationData, productId);
+    }
+    catch (error) {
+        if (error instanceof functions.https.HttpsError)
+            throw error;
+        functions.logger.error("App Store verification failed", { uid: context.auth.uid, error });
+        throw new functions.https.HttpsError("unavailable", "App Store verification failed.");
+    }
+    const uid = context.auth.uid;
+    const email = typeof context.auth.token.email === "string" ? context.auth.token.email : null;
+    const name = typeof context.auth.token.name === "string" ? context.auth.token.name : null;
+    const entitlementKey = entitlement.originalTransactionId || clientTransactionId || verificationData;
+    await persistIosEntitlement(uid, entitlementKey, entitlement, email, name);
     return {
         entitled: entitlement.entitled,
         status: entitlement.status,
@@ -777,9 +989,13 @@ exports.deleteUserAccount = functions.https.onCall(async (_data, context) => {
                 });
             }
         }
-        // 3. Delete android entitlements tied to UID
+        // 3. Delete android and ios entitlements tied to UID
         const entitlementsSnap = await db.collection("androidEntitlements").where("uid", "==", uid).get();
         for (const doc of entitlementsSnap.docs) {
+            await doc.ref.delete();
+        }
+        const iosEntitlementsSnap = await db.collection("iosEntitlements").where("uid", "==", uid).get();
+        for (const doc of iosEntitlementsSnap.docs) {
             await doc.ref.delete();
         }
         // 4. Delete user files in Firebase Storage

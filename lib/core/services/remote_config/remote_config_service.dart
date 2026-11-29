@@ -29,7 +29,7 @@ class RemoteConfigService {
       await _remoteConfig!.setDefaults(const {
         'is_leaderboard_enabled': true,
         'profanity_blocklist': '', // Comma-separated extra blocked terms
-        'ai_coach_url': 'https://outcallbackend.xyz',
+        'ai_coach_url': 'https://benchmarkappsllc.com',
       });
 
       // Configure fetch interval (e.g., fetch every 1 hour, or 0 during dev)
@@ -54,8 +54,22 @@ class RemoteConfigService {
 
   /// Dynamic AI Coach URL — set via Firebase Console (Remote Config key: ai_coach_url)
   String get aiCoachUrl {
-    final url = _remoteConfig?.getString('ai_coach_url') ?? '';
-    return url.isNotEmpty ? url : 'https://outcallbackend.xyz';
+    final raw = (_remoteConfig?.getString('ai_coach_url') ?? '').trim();
+    if (raw.isEmpty || raw.contains('outcallbackend.xyz')) {
+      return 'https://benchmarkappsllc.com';
+    }
+
+    var url = raw;
+    while (url.endsWith('/')) {
+      url = url.substring(0, url.length - 1);
+    }
+    if (url.contains('benchmarkappsllc.com:8000')) {
+      url = url.replaceAll('benchmarkappsllc.com:8000', 'benchmarkappsllc.com');
+    }
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      url = 'https://$url';
+    }
+    return url;
   }
 
   /// Parses the remote profanity blocklist and loads it into ProfanityFilter.

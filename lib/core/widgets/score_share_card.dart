@@ -66,7 +66,7 @@ class ScoreShareCard extends StatelessWidget {
   String get _shareText =>
       'I just scored ${score.toInt()}% on the $animalName call in OUTCALL! 🎯🦌\n\n'
       'Think you can beat me? Download OUTCALL:\n'
-      'https://hunting-call-perfection.web.app';
+      'https://benchmarkappsllc.com';
 
   String get _tierLabel {
     if (score >= 95) return 'MASTER';
@@ -296,7 +296,7 @@ class ScoreShareCard extends StatelessWidget {
                 Icon(Icons.graphic_eq, size: 14, color: AppColors.accentGold.withOpacity(0.5)),
                 const SizedBox(width: 6),
                 Text(
-                  'hunting-call-perfection.web.app',
+                  'benchmarkappsllc.com',
                   style: GoogleFonts.lato(
                     fontSize: 10,
                     color: Colors.white24,

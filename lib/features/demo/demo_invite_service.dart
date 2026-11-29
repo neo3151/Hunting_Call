@@ -7,7 +7,10 @@ import 'package:outcall/features/demo/demo_mode_controller.dart';
 
 
 class DemoInviteService {
-  static const _apiBaseUrl = String.fromEnvironment('OUTCALL_DEMO_API_URL');
+  static const _apiBaseUrl = String.fromEnvironment(
+    'OUTCALL_DEMO_API_URL',
+    defaultValue: 'https://benchmarkappsllc.com',
+  );
 
   static Future<DemoAccessTier> resolveAccessTier() async {
     if (!kIsWeb || _apiBaseUrl.isEmpty) {
@@ -43,7 +46,7 @@ class DemoInviteService {
     String label = 'Executive Meeting Prospect',
     String? adminKey,
   }) async {
-    final baseUrl = _apiBaseUrl.isNotEmpty ? _apiBaseUrl : 'http://localhost:8000';
+    final baseUrl = _apiBaseUrl.isNotEmpty ? _apiBaseUrl : 'https://benchmarkappsllc.com';
     try {
       final uri = Uri.parse('$baseUrl/v1/demo/invites');
       final headers = <String, String>{

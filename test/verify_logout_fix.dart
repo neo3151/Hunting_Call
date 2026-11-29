@@ -20,6 +20,7 @@ void main() {
     // Default stubs
     when(() => mockAuthRepo.authStateChanges).thenAnswer((_) => Stream.value(null));
     when(() => mockAuthRepo.currentUser).thenAnswer((_) async => null);
+    when(() => mockAuthRepo.ensureTechnicalSession()).thenAnswer((_) async {});
     when(() => mockAuthRepo.isMock).thenReturn(true);
   });
 
@@ -82,6 +83,31 @@ void main() {
     // State should not be error
     final state = container.read(authControllerProvider);
     expect(state.hasError, false);
+    sub.close();
+  });
+
+  test('AuthController.deleteAccount deletes account and clears session', () async {
+    when(() => mockAuthRepo.deleteAccount()).thenAnswer((_) async {});
+    when(() => mockAuthRepo.signOut()).thenAnswer((_) async {});
+
+    final container = ProviderContainer(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(mockAuthRepo),
+        getAuthStateStreamUseCaseProvider.overrideWithValue(GetAuthStateStream(mockAuthRepo)),
+        signOutUseCaseProvider.overrideWithValue(SignOut(mockAuthRepo)),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final sub = container.listen(authControllerProvider, (_, __) {});
+    await Future.delayed(const Duration(milliseconds: 100));
+
+    await container.read(authControllerProvider.notifier).deleteAccount();
+
+    verify(() => mockAuthRepo.deleteAccount()).called(1);
+    final state = container.read(authControllerProvider);
+    expect(state.hasError, false);
+    expect(state.value, isNull);
     sub.close();
   });
 }

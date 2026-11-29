@@ -231,8 +231,19 @@ class FirebaseAuthRepository implements AuthRepository {
             throw Exception('Apple Sign-In was cancelled.');
           }
 
-          AppLogger.d('Native Apple Sign-In unavailable ($e), launching Desktop Web OAuth Bridge...');
-          userCredential = await DesktopOAuthHelper.signInWithAppleDesktop();
+          if (Platform.isIOS) {
+            // Native Sign In with Apple requires the applesignin entitlement,
+            // which free Personal Teams can't provision. Fall back to the
+            // same web-OAuth flow Android uses (ASWebAuthenticationSession).
+            AppLogger.d('Native Apple Sign-In unavailable ($e), falling back to Firebase OAuth provider...');
+            final appleProvider = OAuthProvider('apple.com');
+            appleProvider.addScope('email');
+            appleProvider.addScope('name');
+            userCredential = await _auth.signInWithProvider(appleProvider);
+          } else {
+            AppLogger.d('Native Apple Sign-In unavailable ($e), launching Desktop Web OAuth Bridge...');
+            userCredential = await DesktopOAuthHelper.signInWithAppleDesktop();
+          }
         }
       } else {
         final appleProvider = OAuthProvider('apple.com');
@@ -344,12 +355,38 @@ class FirebaseAuthRepository implements AuthRepository {
     final user = _auth.currentUser;
     if (user == null) return;
 
+    // Apple Guideline 5.1.1(v): Revoke Sign in with Apple token on account deletion
+    final hasAppleProvider =
+        user.providerData.any((p) => p.providerId == 'apple.com');
+    if (hasAppleProvider && !kIsWeb && (Platform.isIOS || Platform.isMacOS)) {
+      try {
+        final appleCred = await SignInWithApple.getAppleIDCredential(
+          scopes: const [],
+        );
+        final authCode = appleCred.authorizationCode;
+        if (authCode.isNotEmpty) {
+          await _auth.revokeTokenWithAuthorizationCode(authCode);
+          AppLogger.d('🍎 Sign in with Apple token revoked for ${user.uid}');
+        }
+      } on SignInWithAppleAuthorizationException catch (e) {
+        if (e.code == AuthorizationErrorCode.canceled) {
+          throw Exception('Account deletion was cancelled.');
+        }
+        AppLogger.e('Apple token revocation warning (continuing deletion): $e');
+      } catch (e) {
+        AppLogger.e('Apple token revocation failed (continuing deletion): $e');
+      }
+    }
+
     try {
-      final callable = FirebaseFunctions.instance.httpsCallable('deleteUserAccount');
+      final callable =
+          FirebaseFunctions.instance.httpsCallable('deleteUserAccount');
       await callable.call();
-      AppLogger.d('✅ Account deletion function invoked successfully for ${user.uid}');
+      AppLogger.d(
+          '✅ Account deletion function invoked successfully for ${user.uid}');
     } catch (e) {
-      AppLogger.e('Cloud deleteUserAccount failed, attempting client fallback deletion: $e');
+      AppLogger.e(
+          'Cloud deleteUserAccount failed, attempting client fallback deletion: $e');
       // Fallback: Delete profile doc and auth user if function call failed
       try {
         await _firestore.collection('profiles').doc(user.uid).delete();

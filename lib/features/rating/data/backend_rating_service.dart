@@ -11,9 +11,30 @@ import 'package:outcall/core/utils/app_logger.dart';
 
 class BackendRatingService implements RatingService {
   final String baseUrl;
+  final RatingService? localFallbackService;
   final SqliteOutboxRepository _outboxRepo = SqliteOutboxRepository();
   
-  BackendRatingService({required this.baseUrl});
+  BackendRatingService({required this.baseUrl, this.localFallbackService});
+
+  /// Normalizes and cleans the API base URL.
+  /// Automatically migrates legacy outcallbackend.xyz URLs to https://benchmarkappsllc.com.
+  static String sanitizeUrl(String rawUrl) {
+    var url = rawUrl.trim();
+    if (url.isEmpty || url.contains('outcallbackend.xyz')) {
+      return 'https://benchmarkappsllc.com';
+    }
+    // Remove trailing slashes
+    while (url.endsWith('/')) {
+      url = url.substring(0, url.length - 1);
+    }
+    if (url.contains('benchmarkappsllc.com:8000')) {
+      url = url.replaceAll('benchmarkappsllc.com:8000', 'benchmarkappsllc.com');
+    }
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      url = 'https://$url';
+    }
+    return url;
+  }
 
   @override
   Future<RatingResult> rateCall(String userId, String audioPath, String animalType, {
@@ -24,7 +45,8 @@ class BackendRatingService implements RatingService {
   }) async {
     final startTime = DateTime.now();
     try {
-      final uri = Uri.parse('$baseUrl/v1/score_audio');
+      final sanitizedBase = sanitizeUrl(baseUrl);
+      final uri = Uri.parse('$sanitizedBase/v1/score_audio');
       var request = http.MultipartRequest('POST', uri);
       
       // Attach audio file
@@ -60,9 +82,25 @@ class BackendRatingService implements RatingService {
 
         return result;
       } else if (response.statusCode >= 500) {
-        // Retryable server error — queue call in outbox
+        AppLogger.w('BackendRatingService: Server error ${response.statusCode}. Queuing audio and checking fallback.');
         if (!isBackgroundSync) {
           await _outboxRepo.queueCall(userId, audioPath, animalType);
+        }
+        if (localFallbackService != null && !isBackgroundSync) {
+          try {
+            AppLogger.d('BackendRatingService: Executing local fallback for $animalType after server 5xx');
+            return await localFallbackService!.rateCall(
+              userId,
+              audioPath,
+              animalType,
+              scoreOffset: scoreOffset,
+              micSensitivity: micSensitivity,
+              skipFingerprint: skipFingerprint,
+              isBackgroundSync: isBackgroundSync,
+            );
+          } catch (e) {
+            AppLogger.w('BackendRatingService: Local fallback also failed on 5xx: $e');
+          }
         }
         return RatingResult(
           score: -1.0,
@@ -75,33 +113,47 @@ class BackendRatingService implements RatingService {
         AnalyticsService.logRecordingRejected(animalType, 'server_error_${response.statusCode}');
         throw Exception('Backend returned status ${response.statusCode}: $responseBody');
       }
-    } on SocketException catch (_) {
-      // 🌲 HUNTER OFFLINE FALLBACK 🌲
-      if (!isBackgroundSync) {
-        await _outboxRepo.queueCall(userId, audioPath, animalType);
-      }
-      
-      return RatingResult(
-        score: -1.0, // Special flag for pending
-        feedback: "Audio safely queued. We will automatically score your call when you reconnect to Wi-Fi or LTE.",
-        pitchHz: 0.0,
-        metrics: {'offline_pending': 1.0},
-        archetypeLabel: "Offline Pending"
-      );
-    } on TimeoutException catch (_) {
-      // 🌲 TIMEOUT FALLBACK 🌲
-      if (!isBackgroundSync) {
-        await _outboxRepo.queueCall(userId, audioPath, animalType);
+    } on Exception catch (e, stackTrace) {
+      // Check for network, TLS handshake, socket, timeout, or client errors
+      final isNetworkOrTlsError = e is IOException ||
+                                  e is TimeoutException ||
+                                  e is http.ClientException ||
+                                  e.toString().contains('Handshake') ||
+                                  e.toString().contains('WRONG_VERSION_NUMBER') ||
+                                  e.toString().contains('SocketException');
+
+      if (isNetworkOrTlsError) {
+        AppLogger.w('BackendRatingService: Network/TLS error ($e). Falling back to local DSP & outbox queue.');
+        if (!isBackgroundSync) {
+          await _outboxRepo.queueCall(userId, audioPath, animalType);
+        }
+
+        if (localFallbackService != null && !isBackgroundSync) {
+          try {
+            AppLogger.d('BackendRatingService: Executing local DSP fallback for $animalType');
+            return await localFallbackService!.rateCall(
+              userId,
+              audioPath,
+              animalType,
+              scoreOffset: scoreOffset,
+              micSensitivity: micSensitivity,
+              skipFingerprint: skipFingerprint,
+              isBackgroundSync: isBackgroundSync,
+            );
+          } catch (localErr, localSt) {
+            AppLogger.e('BackendRatingService: Local fallback failed: $localErr', localErr, localSt);
+          }
+        }
+
+        return RatingResult(
+          score: -1.0,
+          feedback: "Audio safely queued. We will automatically score your call when connection stabilizes.",
+          pitchHz: 0.0,
+          metrics: {'offline_pending': 1.0},
+          archetypeLabel: "Offline Pending"
+        );
       }
 
-      return RatingResult(
-        score: -1.0,
-        feedback: "Connection timed out. Audio safely queued and will retry automatically.",
-        pitchHz: 0.0,
-        metrics: {'offline_pending': 1.0},
-        archetypeLabel: "Offline Pending"
-      );
-    } catch (e, stackTrace) {
       AnalyticsService.logRecordingRejected(animalType, 'exception');
       AppLogger.e('BackendRatingService: scoring failed for $animalType', e, stackTrace);
       throw Exception('Failed to score audio via backend: $e');

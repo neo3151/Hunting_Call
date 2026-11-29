@@ -71,6 +71,10 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     await updateSetting((s) => s.copyWith(highContrast: value));
   }
 
+  Future<void> setLiveActivitiesEnabled(bool value) async {
+    await updateSetting((s) => s.copyWith(liveActivitiesEnabled: value));
+  }
+
   Future<void> resetToDefaults() async {
     const defaults = AppSettings();
     state = const AsyncValue.data(defaults);

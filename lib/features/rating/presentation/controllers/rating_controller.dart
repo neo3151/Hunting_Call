@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:outcall/core/services/live_activity_session_service.dart';
+import 'package:outcall/features/library/data/reference_database.dart';
 import 'package:outcall/features/rating/domain/rating_service.dart';
 import 'package:outcall/features/rating/domain/rating_model.dart';
 import 'package:outcall/features/settings/presentation/controllers/settings_controller.dart';
@@ -66,6 +70,7 @@ class RatingNotifier extends Notifier<RatingState> {
       
       AppLogger.d('RatingNotifier: Analysis complete. Success: ${result.score > 0}');
       state = state.copyWith(isAnalyzing: false, result: result);
+      unawaited(_showScoreOnLiveActivity(result, animalId));
       return result;
     } catch (e, stack) {
       AppLogger.d('RatingNotifier: Analysis error: $e\n$stack');
@@ -74,6 +79,20 @@ class RatingNotifier extends Notifier<RatingState> {
       }
       return null;
     }
+  }
+
+  /// Surfaces the finished score on the Dynamic Island / lock screen.
+  /// No-ops off iOS.
+  Future<void> _showScoreOnLiveActivity(RatingResult result, String animalId) async {
+    final call = ReferenceDatabase.getById(animalId);
+    await LiveActivitySessionService.instance.showScore(
+      score: result.score.round(),
+      callTitle: call.animalName.isEmpty
+          ? ''
+          : '${call.animalName} — ${call.callType}',
+      label: result.archetypeLabel,
+      link: 'outcall://record?animalId=$animalId',
+    );
   }
 
   /// Reset state

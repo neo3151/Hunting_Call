@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:outcall/core/services/live_activity_session_service.dart';
 import 'package:outcall/core/services/logger/logger_service.dart';
 import 'package:outcall/di_providers.dart';
 import 'package:outcall/features/library/data/reference_database.dart';
@@ -56,6 +57,7 @@ class RecordingState {
 /// Thin controller that delegates to use cases
 class RecordingNotifier extends Notifier<RecordingState> {
   Timer? _timer;
+  bool _liveActivityOverlayActive = false;
 
   /// Hard ceiling on any recording, regardless of call duration.
   static const int _absoluteMaxSeconds = 65;
@@ -67,6 +69,7 @@ class RecordingNotifier extends Notifier<RecordingState> {
   RecordingState build() {
     ref.onDispose(() {
       _timer?.cancel();
+      unawaited(_popLiveActivityOverlay());
     });
     return const RecordingState();
   }
@@ -87,6 +90,7 @@ class RecordingNotifier extends Notifier<RecordingState> {
 
     ref.read(loggerServiceProvider).log('Start recording pressed (countdown initiated)');
     state = state.copyWith(status: RecordingStatus.countdown, clearFailure: true);
+    unawaited(_pushLiveActivityOverlay(status: 'countdown', subtitle: 'Starting…'));
 
     final fileName = 'hunting_call_${DateTime.now().millisecondsSinceEpoch}.m4a';
     final outputPath = await ref.read(fileServiceProvider).getTemporaryPath(fileName);
@@ -99,6 +103,10 @@ class RecordingNotifier extends Notifier<RecordingState> {
             status: RecordingStatus.countdown,
             countdownValue: value,
           );
+          unawaited(_pushLiveActivityOverlay(
+            status: 'countdown',
+            subtitle: 'Starting in $value…',
+          ));
         } else {
           state = state.copyWith(clearCountdown: true);
         }
@@ -116,6 +124,7 @@ class RecordingNotifier extends Notifier<RecordingState> {
           failure: failure,
           clearCountdown: true,
         );
+        unawaited(_popLiveActivityOverlay());
       },
       // Success
       (audioPath) {
@@ -126,8 +135,47 @@ class RecordingNotifier extends Notifier<RecordingState> {
           recordDuration: 0,
         );
         _startTimer();
+        unawaited(_pushLiveActivityOverlay(
+          status: 'recording',
+          subtitle: 'Recording…',
+          startedAt: DateTime.now(),
+        ));
       },
     );
+  }
+
+  /// Pushes recording state onto the app's companion Live Activity
+  /// (Dynamic Island / lock screen). No-ops off iOS.
+  Future<void> _pushLiveActivityOverlay({
+    required String status,
+    String subtitle = '',
+    DateTime? startedAt,
+  }) async {
+    final callId = ref.read(selectedCallIdProvider);
+    final call = ReferenceDatabase.getById(callId);
+    _liveActivityOverlayActive = true;
+    await LiveActivitySessionService.instance.pushOverlay(
+      LiveActivityContent(
+        title: call.animalName.isEmpty
+            ? 'Recording call'
+            : '${call.animalName} — ${call.callType}',
+        subtitle: subtitle,
+        status: status,
+        startedAt: startedAt,
+        link: 'outcall://record?animalId=$callId',
+      ),
+    );
+    // The recording may have been stopped while the update was in flight —
+    // don't leave a stale overlay behind.
+    if (!state.isRecording && !state.isCountingDown) {
+      await _popLiveActivityOverlay();
+    }
+  }
+
+  Future<void> _popLiveActivityOverlay() async {
+    if (!_liveActivityOverlayActive) return;
+    _liveActivityOverlayActive = false;
+    await LiveActivitySessionService.instance.popOverlay();
   }
 
   void _startTimer() {
@@ -154,6 +202,7 @@ class RecordingNotifier extends Notifier<RecordingState> {
   /// Stop recording
   Future<String?> stopRecording() async {
     _stopTimer();
+    unawaited(_popLiveActivityOverlay());
     state = state.copyWith(status: RecordingStatus.stopping);
 
     final result = await _stopUseCase.execute();
@@ -185,6 +234,7 @@ class RecordingNotifier extends Notifier<RecordingState> {
   /// Reset state
   Future<void> reset() async {
     _stopTimer();
+    unawaited(_popLiveActivityOverlay());
     if (state.isRecording || state.isCountingDown) {
       try {
         await _stopUseCase.execute();
@@ -207,6 +257,13 @@ class SelectedCallIdNotifier extends Notifier<String> {
 
   void setCallId(String id) {
     state = id;
+    final call = ReferenceDatabase.getById(id);
+    if (call.animalName.isNotEmpty) {
+      unawaited(LiveActivitySessionService.instance.updateSessionContext(
+        subtitle: 'Practicing: ${call.animalName} — ${call.callType}',
+        link: 'outcall://record?animalId=$id',
+      ));
+    }
   }
 }
 

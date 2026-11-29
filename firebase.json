@@ -36,6 +36,9 @@
     "storage": {
         "rules": "storage.rules"
     },
+    "remoteconfig": {
+        "template": "remoteconfig_template.json"
+    },
     "flutter": {
         "platforms": {
             "android": {

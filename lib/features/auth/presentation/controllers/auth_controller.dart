@@ -253,6 +253,7 @@ class AuthController extends StreamNotifier<AuthUser?> {
 
       final useCase = ref.read(signOutUseCaseProvider);
       await useCase();
+      state = const AsyncValue.data(null);
       ref.read(loggerServiceProvider).log('Signed out successfully');
       // State updates automatically via stream
     } catch (e, st) {
@@ -260,6 +261,28 @@ class AuthController extends StreamNotifier<AuthUser?> {
           .read(loggerServiceProvider)
           .recordError(e, st, reason: 'Sign out failed');
       state = AsyncValue.error(e, st);
+    }
+  }
+
+  Future<void> deleteAccount() async {
+    ref.read(loggerServiceProvider).log('Attempting account deletion');
+    try {
+      final repository = ref.read(authRepositoryProvider);
+      await repository.deleteAccount();
+      ref.read(profileNotifierProvider.notifier).reset();
+      try {
+        await repository.signOut();
+      } catch (_) {
+        // User may already be invalidated server-side
+      }
+      state = const AsyncValue.data(null);
+      ref.read(loggerServiceProvider).log('Account deleted successfully');
+    } catch (e, st) {
+      final error = _normalizeAuthError(e);
+      ref
+          .read(loggerServiceProvider)
+          .recordError(error, st, reason: 'Account deletion failed');
+      throw error;
     }
   }
 }

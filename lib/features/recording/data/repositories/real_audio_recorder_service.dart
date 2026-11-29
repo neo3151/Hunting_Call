@@ -28,8 +28,10 @@ class RealAudioRecorderService implements AudioRecorderService {
   /// Interval for amplitude sampling during recording.
   static const Duration _amplitudeSampleInterval = Duration(milliseconds: 50);
   
-  /// Standard sample rate optimized for ML processing (cuts upload size and resampling time in half).
-  static const int _sampleRate = 22050;
+  /// Standard sample rate optimized for ML processing.
+  /// NOTE: Do not lower to 22050 — iOS's AAC encoder (AVAudioRecorder) silently
+  /// rejects 22050 Hz at this bit rate and writes an empty container.
+  static const int _sampleRate = 44100;
   
   /// Bit rate for audio encoding.
   static const int _bitRate = 128000;

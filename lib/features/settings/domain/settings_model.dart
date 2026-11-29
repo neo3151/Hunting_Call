@@ -14,6 +14,7 @@ class AppSettings {
   final int autoCleanupHours;
   final CalibrationProfile calibration;
   final bool highContrast;
+  final bool liveActivitiesEnabled;
 
   const AppSettings({
     this.theme = AppTheme.classic,
@@ -26,6 +27,7 @@ class AppSettings {
     this.autoCleanupHours = 24,
     this.calibration = const CalibrationProfile(),
     this.highContrast = false,
+    this.liveActivitiesEnabled = true,
   });
 
   AppSettings copyWith({
@@ -39,6 +41,7 @@ class AppSettings {
     int? autoCleanupHours,
     CalibrationProfile? calibration,
     bool? highContrast,
+    bool? liveActivitiesEnabled,
   }) {
     return AppSettings(
       theme: theme ?? this.theme,
@@ -51,6 +54,7 @@ class AppSettings {
       autoCleanupHours: autoCleanupHours ?? this.autoCleanupHours,
       calibration: calibration ?? this.calibration,
       highContrast: highContrast ?? this.highContrast,
+      liveActivitiesEnabled: liveActivitiesEnabled ?? this.liveActivitiesEnabled,
     );
   }
 
@@ -65,6 +69,7 @@ class AppSettings {
         'autoCleanupHours': autoCleanupHours,
         'calibration': calibration.toMap(),
         'highContrast': highContrast,
+        'liveActivitiesEnabled': liveActivitiesEnabled,
       };
 
   factory AppSettings.fromMap(Map<String, dynamic> map) {
@@ -87,6 +92,7 @@ class AppSettings {
           ? CalibrationProfile.fromMap(Map<String, dynamic>.from(map['calibration']))
           : const CalibrationProfile(),
       highContrast: map['highContrast'] as bool? ?? false,
+      liveActivitiesEnabled: map['liveActivitiesEnabled'] as bool? ?? true,
     );
   }
 }

@@ -18,7 +18,7 @@ import 'package:outcall/l10n/app_localizations.dart';
 import 'package:outcall/core/theme/app_theme.dart';
 import 'package:outcall/core/theme/app_colors.dart';
 import 'package:outcall/features/profile/presentation/admin_dashboard_screen.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:outcall/features/auth/presentation/controllers/auth_controller.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -78,7 +78,15 @@ class SettingsScreen extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (!kIsWeb && const ['benchmarkappsllc@gmail.com', 'pongownsyou@gmail.com'].contains(FirebaseAuth.instance.currentUser?.email?.toLowerCase())) ...[
+                          if (!kIsWeb &&
+                              const [
+                                'benchmarkappsllc@gmail.com',
+                                'pongownsyou@gmail.com',
+                              ].contains(ref
+                                  .watch(authControllerProvider)
+                                  .value
+                                  ?.email
+                                  ?.toLowerCase())) ...[
                             _sectionTitle(context, 'DEVELOPER TOOLS'),
                             _settingsTile(
                               context: context,
@@ -180,6 +188,23 @@ class SettingsScreen extends ConsumerWidget {
                               activeThumbColor: Theme.of(context).primaryColor,
                             ),
                           ),
+                          if (Platform.isIOS) ...[
+                            Divider(color: colors.divider),
+                            _settingsTile(
+                              context: context,
+                              icon: Icons.bubble_chart_outlined,
+                              title: 'Dynamic Island Companion',
+                              subtitle: settings.liveActivitiesEnabled
+                                  ? 'Active — shows practice timer, recordings & scores'
+                                  : 'Disabled',
+                              trailing: Switch(
+                                value: settings.liveActivitiesEnabled,
+                                onChanged: notifier.setLiveActivitiesEnabled,
+                                activeThumbColor:
+                                    Theme.of(context).primaryColor,
+                              ),
+                            ),
+                          ],
                           Divider(color: colors.divider),
 
                           _sectionTitle(context, S.of(context).preferences),
@@ -423,6 +448,36 @@ class SettingsScreen extends ConsumerWidget {
                               );
                             },
                           ),
+                          if (!ref.watch(demoModeProvider).isActive &&
+                              ref.watch(authControllerProvider).value !=
+                                  null) ...[
+                            Divider(color: colors.divider),
+                            _sectionTitle(context, 'ACCOUNT'),
+                            _settingsTile(
+                              context: context,
+                              icon: Icons.logout_rounded,
+                              title: 'Sign Out',
+                              subtitle: ref
+                                      .watch(authControllerProvider)
+                                      .value
+                                      ?.email ??
+                                  'Return to sign-in screen',
+                              trailing: Icon(Icons.chevron_right,
+                                  color: colors.iconSubtle),
+                              onTap: () => _confirmSignOut(context, ref),
+                            ),
+                            Divider(color: colors.divider),
+                            _settingsTile(
+                              context: context,
+                              icon: Icons.delete_forever_outlined,
+                              title: S.of(context).deleteAccount,
+                              subtitle:
+                                  'Permanently erase your account, profile, and call history',
+                              trailing: const Icon(Icons.chevron_right,
+                                  color: Colors.redAccent),
+                              onTap: () => _confirmDeleteAccount(context, ref),
+                            ),
+                          ],
                           const SizedBox(height: 24),
 
                           // Reset button
@@ -669,5 +724,106 @@ User ID: $userId
 
   String _formatDate(DateTime date) {
     return '${date.month}/${date.day}/${date.year}';
+  }
+
+  Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
+    final colors = AppColors.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: colors.surface,
+        title: Text('Sign Out?',
+            style: GoogleFonts.oswald(color: colors.textPrimary)),
+        content: Text(
+          'You can sign back in anytime to access your cloud profile and history.',
+          style: TextStyle(color: colors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('CANCEL', style: TextStyle(color: colors.textTertiary)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('SIGN OUT',
+                style: TextStyle(
+                    color: Theme.of(context).primaryColor,
+                    fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    await ref.read(authControllerProvider.notifier).signOut();
+    if (context.mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+  }
+
+  Future<void> _confirmDeleteAccount(BuildContext context, WidgetRef ref) async {
+    final colors = AppColors.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: colors.surface,
+        title: Row(
+          children: [
+            const Icon(Icons.warning_amber_rounded, color: Colors.redAccent),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Delete Account Permanently?',
+                style: GoogleFonts.oswald(color: colors.textPrimary),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'This will permanently delete your OUTCALL account, profile, call recordings, leaderboard scores, and cloud data.\n\n'
+          'Note: Deleting your account does not automatically cancel active App Store or Google Play subscriptions. Manage active subscriptions in your device settings.\n\n'
+          'This action cannot be undone.',
+          style: GoogleFonts.lato(color: colors.textSecondary, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('CANCEL', style: TextStyle(color: colors.textTertiary)),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'DELETE ACCOUNT',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) return;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+
+    try {
+      await ref.read(authControllerProvider.notifier).deleteAccount();
+      if (context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop(); // close loader
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    } catch (e) {
+      if (context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop(); // close loader
+        final msg = e.toString().replaceFirst('Exception: ', '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg)),
+        );
+      }
+    }
   }
 }

@@ -1,15 +1,16 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:google_generative_ai/google_generative_ai.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
 import 'package:outcall/core/utils/app_logger.dart';
+import 'package:outcall/features/rating/data/backend_rating_service.dart';
 import 'package:outcall/features/rating/data/coaching_session_history.dart';
 import 'package:outcall/features/rating/domain/rating_model.dart';
 
-import 'package:cloud_functions/cloud_functions.dart';
-
-/// Service that calls the AI backend/cloud function to get personalized
-/// coaching, falling back to a rule-based engine when offline or unavailable.
+/// Service that calls the OutCall AI Backend (`https://benchmarkappsllc.com/v1/generate_coaching`)
+/// to get personalized Coach Buck + QA Guardian feedback, falling back to a rule-based engine offline.
 class AiCoachService {
   /// Request AI coaching feedback based on rating results.
   static Future<String> getCoaching({
@@ -17,21 +18,13 @@ class AiCoachService {
     required String callType,
     required RatingResult result,
     required double idealPitchHz,
+    String? animalId,
+    String? baseUrl,
     String? proTips,
     String? userId,
     required String audioPath,
   }) async {
     try {
-      // Desktop / dev check: fallback for non-mobile platforms
-      if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
-        AppLogger.d('AI Coach: Desktop platform, using local fallback');
-        return _fallback(
-            result: result,
-            idealPitchHz: idealPitchHz,
-            animalName: animalName,
-            callType: callType);
-      }
-
       // Connectivity check
       final connectivityResults = await Connectivity().checkConnectivity();
       final isOffline = connectivityResults.isEmpty ||
@@ -41,32 +34,73 @@ class AiCoachService {
         return '${_fallback(result: result, idealPitchHz: idealPitchHz, animalName: animalName, callType: callType)}\n\n(Offline — connect to get AI-powered coaching)';
       }
 
-      // Invoke authenticated Cloud Function backend
-      final callable = FirebaseFunctions.instance.httpsCallable('getCoachingFeedback');
-      final res = await callable.call<Map<String, dynamic>>({
-        'animalName': animalName,
-        'callType': callType,
+      final sanitizedBase =
+          BackendRatingService.sanitizeUrl(baseUrl ?? 'https://benchmarkappsllc.com');
+      final uri = Uri.parse('$sanitizedBase/v1/generate_coaching');
+      final headers = <String, String>{
+        'Content-Type': 'application/json',
+      };
+
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        final token = await user.getIdToken();
+        if (token != null && token.isNotEmpty) {
+          headers['authorization'] = 'Bearer $token';
+        }
+      }
+
+      final resolvedAnimalId = (animalId != null && animalId.trim().isNotEmpty)
+          ? animalId.trim()
+          : animalName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+
+      final payload = <String, dynamic>{
+        'valid': true,
+        'animal_id': resolvedAnimalId,
+        'fp_animal': animalName,
+        'call_type': callType,
         'score': result.score,
         'pitchHz': result.pitchHz,
-        'idealPitchHz': idealPitchHz,
-        'metrics': result.metrics,
-        'proTips': proTips,
-      }).timeout(const Duration(seconds: 15));
+        'mode': 'expert',
+        'ideals': <String, dynamic>{
+          'pitch_ideal': idealPitchHz,
+          'duration': result.metrics['Target Duration'] ??
+              result.metrics['Duration (s)'] ??
+              2.5,
+        },
+        'metrics': <String, dynamic>{
+          'score_pitch': result.metrics['score_pitch'] ?? result.score,
+          'score_duration': result.metrics['score_duration'] ?? result.score,
+          'Duration (s)': result.metrics['Duration (s)'] ?? 2.0,
+          ...result.metrics,
+        },
+        if (proTips != null) 'proTips': proTips,
+      };
 
-      final coaching = res.data['coaching'] as String?;
-      if (coaching != null && coaching.trim().isNotEmpty) {
-        if (userId != null && userId.isNotEmpty) {
-          CoachingSessionHistory.saveSession(
-            userId: userId,
-            animalId: animalName,
-            animalName: animalName,
-            callType: callType,
-            score: result.score,
-            metrics: result.metrics,
-            coachingText: coaching.trim(),
-          );
+      final response = await http
+          .post(uri, headers: headers, body: jsonEncode(payload))
+          .timeout(const Duration(seconds: 20));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final coaching =
+            (data['feedback'] as String?) ?? (data['coaching'] as String?);
+        if (coaching != null && coaching.trim().isNotEmpty) {
+          if (userId != null && userId.isNotEmpty) {
+            CoachingSessionHistory.saveSession(
+              userId: userId,
+              animalId: resolvedAnimalId,
+              animalName: animalName,
+              callType: callType,
+              score: result.score,
+              metrics: result.metrics,
+              coachingText: coaching.trim(),
+            );
+          }
+          return coaching.trim();
         }
-        return coaching.trim();
+      } else {
+        AppLogger.w(
+            'AI Coach: /v1/generate_coaching returned HTTP ${response.statusCode}');
       }
 
       return _fallback(

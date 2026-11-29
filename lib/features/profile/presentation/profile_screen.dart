@@ -902,9 +902,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ),
           OutlinedButton(
             onPressed: () async {
-              // Deep-link to Google Play subscription management (generic page)
-              const url =
-                  'https://play.google.com/store/account/subscriptions';
+              final url = Platform.isIOS
+                  ? 'https://apps.apple.com/account/subscriptions'
+                  : 'https://play.google.com/store/account/subscriptions';
               final uri = Uri.parse(url);
               if (await canLaunchUrl(uri)) {
                 await launchUrl(uri, mode: LaunchMode.externalApplication);

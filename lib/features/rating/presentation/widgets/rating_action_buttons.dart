@@ -200,7 +200,7 @@ class RatingActionButtons extends ConsumerWidget {
     }
     buffer.writeln('');
     buffer.writeln('Think you can beat me? 🦌');
-    buffer.writeln('https://hunting-call-perfection.web.app');
+    buffer.writeln('https://benchmarkappsllc.com');
 
     final text = buffer.toString();
 

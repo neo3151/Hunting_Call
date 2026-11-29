@@ -240,8 +240,11 @@ class _RecorderPageState extends ConsumerState<RecorderPage> with TickerProvider
                 }
               }
             } else {
+              final failure = ref.read(recordingNotifierProvider).failure;
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Recording Failed: Could not save audio file.')),
+                SnackBar(
+                  content: Text('Recording Failed: ${failure?.message ?? 'Could not save audio file.'}'),
+                ),
               );
             }
           }

@@ -227,11 +227,26 @@ final frequencyAnalyzerProvider = Provider<FrequencyAnalyzer>((ref) {
   return ComprehensiveAudioAnalyzer();
 });
 
+/// Provides local [RealRatingService] for on-device DSP scoring fallback.
+final realRatingServiceProvider = Provider<RatingService>((ref) {
+  return RealRatingService(
+    analyzeUseCase: ref.watch(analyzeAudioUseCaseProvider),
+    calculateUseCase: ref.watch(calculateScoreUseCaseProvider),
+    getDailyChallengeUseCase: ref.watch(getDailyChallengeUseCaseProvider),
+    analyzer: ref.watch(frequencyAnalyzerProvider),
+    profileRepository: ref.watch(profileRepositoryProvider),
+    leaderboardService: ref.watch(leaderboardServiceProvider),
+    cloudAudioService: ref.watch(cloudAudioServiceProvider),
+    backendBaseUrl: ref.watch(remoteConfigServiceProvider).aiCoachUrl,
+  );
+});
+
 /// Provides [RatingService] with all dependencies injected.
 final ratingServiceProvider = Provider<RatingService>((ref) {
-  // PHASE 1: Using the new server-side scoring REST API
+  // Uses server-side scoring with transparent on-device DSP fallback
   return BackendRatingService(
     baseUrl: ref.watch(remoteConfigServiceProvider).aiCoachUrl,
+    localFallbackService: ref.watch(realRatingServiceProvider),
   );
 });
 

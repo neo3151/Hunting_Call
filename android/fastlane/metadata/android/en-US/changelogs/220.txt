@@ -1,0 +1,1 @@
+Upgraded cloud call scoring and Coach Buck AI coaching on our new Benchmark Apps infrastructure, improved audio speaker routing, expanded account management controls, and enhanced cross-platform stability.

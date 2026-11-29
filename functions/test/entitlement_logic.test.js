@@ -1,6 +1,9 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { entitlementFromSubscription } = require('../lib/index.js');
+const {
+  entitlementFromSubscription,
+  entitlementFromIosJwsPayload,
+} = require('../lib/index.js');
 
 const productId = 'outcall_premium_monthly';
 const futureExpiry = new Date(Date.now() + 60_000).toISOString();
@@ -63,5 +66,50 @@ test('a mismatched product is rejected', () => {
   assert.throws(
     () => entitlementFromSubscription(subscription('SUBSCRIPTION_STATE_ACTIVE'), 'other_product'),
     /does not match/,
+  );
+});
+
+test('iOS StoreKit JWS payload grants active entitlement until expiry', () => {
+  const result = entitlementFromIosJwsPayload(
+    {
+      bundleId: 'com.neo3151.huntingcalls',
+      productId,
+      transactionId: '20000001234',
+      originalTransactionId: '20000000001',
+      expiresDate: Date.now() + 60_000,
+      environment: 'Sandbox',
+    },
+    productId,
+  );
+  assert.equal(result.entitled, true);
+  assert.equal(result.status, 'active');
+  assert.equal(result.originalTransactionId, '20000000001');
+});
+
+test('iOS StoreKit JWS payload rejects revoked or mismatched bundle', () => {
+  const revoked = entitlementFromIosJwsPayload(
+    {
+      bundleId: 'com.neo3151.huntingcalls',
+      productId,
+      transactionId: '20000001234',
+      expiresDate: Date.now() + 60_000,
+      revocationDate: Date.now() - 1000,
+    },
+    productId,
+  );
+  assert.equal(revoked.entitled, false);
+  assert.equal(revoked.status, 'revoked');
+
+  assert.throws(
+    () =>
+      entitlementFromIosJwsPayload(
+        {
+          bundleId: 'com.other.app',
+          productId,
+          expiresDate: Date.now() + 60_000,
+        },
+        productId,
+      ),
+    /bundleId does not match/,
   );
 });
