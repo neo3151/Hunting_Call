@@ -64,7 +64,11 @@ service cloud.firestore {
 
     // ─── Admin Check Helper ─────────────────────────────────────────
     function isAdmin() {
-      return isAuthenticated() && (request.auth.token.email == 'benchmarkappsllc@gmail.com' || request.auth.token.email == 'pongownsyou@gmail.com');
+      return isAuthenticated() && (
+        request.auth.token.admin == true ||
+        request.auth.token.email == 'benchmarkappsllc@gmail.com' ||
+        request.auth.token.email == 'pongownsyou@gmail.com'
+      );
     }
 
     // ─── /bug_reports/{document} ────────────────────────────────────
