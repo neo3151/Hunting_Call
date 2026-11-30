@@ -42,6 +42,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>OUTCALL needs access to your camera to update your profile picture.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>OUTCALL uses your location while the app is open to map your hunting areas and document your progress.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>OUTCALL needs location access to map your hunting areas and document your progress.</string>
 	<key>NSMicrophoneUsageDescription</key>
