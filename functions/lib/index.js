@@ -699,6 +699,7 @@ async function persistAndroidEntitlement(uid, purchaseToken, entitlement, email 
         const activeEntitlements = await transaction.get(activeQuery);
         const iosEntitlements = await transaction.get(iosActiveQuery);
         const profile = await transaction.get(profileRef);
+        const supportGrantSnap = await transaction.get(db.collection("supportGrants").doc(uid));
         const boundUid = (_a = existing.data()) === null || _a === void 0 ? void 0 : _a.uid;
         if (existing.exists && boundUid !== uid) {
             throw new functions.https.HttpsError("permission-denied", "This Google Play purchase is linked to another account.");
@@ -707,7 +708,6 @@ async function persistAndroidEntitlement(uid, purchaseToken, entitlement, email 
             transaction.set(entitlementRef, Object.assign(Object.assign({ uid, platform: "android", packageName: ANDROID_PACKAGE_NAME, purchaseToken,
                 tokenHash, createdAt: ((_b = existing.data()) === null || _b === void 0 ? void 0 : _b.createdAt) || admin.firestore.FieldValue.serverTimestamp() }, entitlement), { lastVerifiedAt: admin.firestore.FieldValue.serverTimestamp() }), { merge: true });
         }
-        const supportGrantSnap = await transaction.get(db.collection("supportGrants").doc(uid));
         const supportGrantData = supportGrantSnap.exists ? supportGrantSnap.data() : null;
         const supportExpiresAt = typeof (supportGrantData === null || supportGrantData === void 0 ? void 0 : supportGrantData.expiresAt) === "string" ? supportGrantData.expiresAt : null;
         const hasValidSupportGrant = (supportGrantData === null || supportGrantData === void 0 ? void 0 : supportGrantData.active) === true && (supportExpiresAt === null || Date.parse(supportExpiresAt) > Date.now());
@@ -780,6 +780,7 @@ async function persistIosEntitlement(uid, entitlementKey, entitlement, email = n
         const iosEntitlements = await transaction.get(iosQuery);
         const androidEntitlements = await transaction.get(androidQuery);
         const profile = await transaction.get(profileRef);
+        const supportGrantSnap = await transaction.get(db.collection("supportGrants").doc(uid));
         const boundUid = (_a = existing.data()) === null || _a === void 0 ? void 0 : _a.uid;
         if (existing.exists && boundUid !== uid) {
             throw new functions.https.HttpsError("permission-denied", "This App Store subscription is linked to another account.");
@@ -787,7 +788,6 @@ async function persistIosEntitlement(uid, entitlementKey, entitlement, email = n
         if (entitlement.entitled || existing.exists) {
             transaction.set(entitlementRef, Object.assign(Object.assign({ uid, platform: "ios", bundleId: IOS_BUNDLE_ID, keyHash, createdAt: ((_b = existing.data()) === null || _b === void 0 ? void 0 : _b.createdAt) || admin.firestore.FieldValue.serverTimestamp() }, entitlement), { lastVerifiedAt: admin.firestore.FieldValue.serverTimestamp() }), { merge: true });
         }
-        const supportGrantSnap = await transaction.get(db.collection("supportGrants").doc(uid));
         const supportGrantData = supportGrantSnap.exists ? supportGrantSnap.data() : null;
         const supportExpiresAt = typeof (supportGrantData === null || supportGrantData === void 0 ? void 0 : supportGrantData.expiresAt) === "string" ? supportGrantData.expiresAt : null;
         const hasValidSupportGrant = (supportGrantData === null || supportGrantData === void 0 ? void 0 : supportGrantData.active) === true && (supportExpiresAt === null || Date.parse(supportExpiresAt) > Date.now());

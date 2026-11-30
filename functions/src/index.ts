@@ -950,6 +950,7 @@ async function persistAndroidEntitlement(
         const activeEntitlements = await transaction.get(activeQuery);
         const iosEntitlements = await transaction.get(iosActiveQuery);
         const profile = await transaction.get(profileRef);
+        const supportGrantSnap = await transaction.get(db.collection("supportGrants").doc(uid));
         const boundUid = existing.data()?.uid;
         if (existing.exists && boundUid !== uid) {
             throw new functions.https.HttpsError(
@@ -971,7 +972,6 @@ async function persistAndroidEntitlement(
             }, { merge: true });
         }
 
-        const supportGrantSnap = await transaction.get(db.collection("supportGrants").doc(uid));
         const supportGrantData = supportGrantSnap.exists ? supportGrantSnap.data() : null;
         const supportExpiresAt = typeof supportGrantData?.expiresAt === "string" ? supportGrantData.expiresAt : null;
         const hasValidSupportGrant = supportGrantData?.active === true && (supportExpiresAt === null || Date.parse(supportExpiresAt) > Date.now());
@@ -1054,6 +1054,7 @@ async function persistIosEntitlement(
         const iosEntitlements = await transaction.get(iosQuery);
         const androidEntitlements = await transaction.get(androidQuery);
         const profile = await transaction.get(profileRef);
+        const supportGrantSnap = await transaction.get(db.collection("supportGrants").doc(uid));
         const boundUid = existing.data()?.uid;
         if (existing.exists && boundUid !== uid) {
             throw new functions.https.HttpsError(
@@ -1074,7 +1075,6 @@ async function persistIosEntitlement(
             }, { merge: true });
         }
 
-        const supportGrantSnap = await transaction.get(db.collection("supportGrants").doc(uid));
         const supportGrantData = supportGrantSnap.exists ? supportGrantSnap.data() : null;
         const supportExpiresAt = typeof supportGrantData?.expiresAt === "string" ? supportGrantData.expiresAt : null;
         const hasValidSupportGrant = supportGrantData?.active === true && (supportExpiresAt === null || Date.parse(supportExpiresAt) > Date.now());
