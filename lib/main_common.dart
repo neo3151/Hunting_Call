@@ -27,7 +27,6 @@ import 'package:outcall/features/settings/presentation/controllers/settings_cont
 import 'package:outcall/core/services/simple_storage.dart';
 import 'package:outcall/core/services/remote_config/remote_config_service.dart';
 import 'package:outcall/core/services/live_activity_session_service.dart';
-import 'package:outcall/core/widgets/in_app_dynamic_island_overlay.dart';
 import 'package:outcall/features/profile/presentation/controllers/profile_controller.dart';
 import 'package:outcall/features/daily_challenge/presentation/controllers/daily_challenge_controller.dart';
 import 'package:outcall/features/daily_challenge/presentation/daily_challenge_screen.dart';
@@ -325,7 +324,7 @@ class _HuntingCallsAppState extends ConsumerState<HuntingCallsApp> {
         );
         return MediaQuery(
           data: mediaQuery.copyWith(textScaler: clampedScaler),
-          child: InAppDynamicIslandOverlay(child: child!),
+          child: child!,
         );
       },
       localizationsDelegates: const [
