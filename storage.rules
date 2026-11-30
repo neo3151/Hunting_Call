@@ -16,6 +16,12 @@ service firebase.storage {
                     && (request.resource.contentType.matches('audio/.*') || request.resource.contentType.matches('image/.*'));
     }
 
+    // Public, read-only on-device AI models (e.g. BirdNET) fetched unauthenticated by the app
+    match /ai-models/{fileName} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     // Default: Deny all
     match /{allPaths=**} {
       allow read, write: if false;
